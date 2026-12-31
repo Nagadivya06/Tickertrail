@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TickerTrail: Stock Watchlist Analytics</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(160deg,#081a2f,#0d3b4a);color:#eaf6f4;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:28px 18px}
+h1{font-size:2.8rem;margin:0;color:#5ee6b8}
+header p{margin:0 0 22px;color:#b7d3d6}
+.grid{display:grid;grid-template-columns:300px 1fr;gap:18px}
+.panel{background:#ffffff12;border:1px solid #ffffff26;border-radius:16px;padding:18px}
+label{display:block;margin:0 0 4px;font-weight:600}
+input{width:100%;margin-bottom:14px;padding:10px;border-radius:8px;border:1px solid #ffffff40;background:#06131f;color:#fff;font:inherit}
+#buttons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+button{padding:9px 16px;border-radius:30px;border:1px solid #5ee6b8;background:transparent;color:#eaf6f4;font:inherit;cursor:pointer}
+button:hover{background:#5ee6b833}
+button[aria-pressed=true]{background:#5ee6b8;color:#06231c;font-weight:700}
+#result{font-size:1.8rem;font-weight:700;color:#ffd166}
+#how{color:#b7d3d6;min-height:48px}
+.scroll{overflow-x:auto;padding-top:26px}
+#chart{display:flex;align-items:flex-end;gap:8px;height:240px}
+#chart div{flex:1;min-width:30px;position:relative;border-radius:8px 8px 0 0;background:#4c7185;transition:height .3s}
+#chart div.on{background:linear-gradient(#ffd166,#f29e4c)}
+#chart span{position:absolute;top:-24px;left:0;right:0;text-align:center;font-size:13px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>📈 TickerTrail</h1>
+<p>Understand your stock watchlist in one click.</p>
+</header>
+<div class="grid">
+<div class="panel">
+<label for="prices">Daily prices</label>
+<input id="prices" value="100,80,60,70,60,75,85">
+<label for="trades">Stocks you traded</label>
+<input id="trades" value="TCS,INFY,TCS,HDFC,TCS,INFY">
+<label for="limit">Price limit (one share)</label>
+<input id="limit" type="number" value="75">
+<label for="budget">Budget (two shares)</label>
+<input id="budget" type="number" value="150">
+</div>
+<div class="panel">
+<div id="buttons"></div>
+<div aria-live="polite">
+<div id="result"></div>
+<p id="how"></p>
+</div>
+<div class="scroll"><div id="chart"></div></div>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function counts(t){const m=new Map();for(const s of t)m.set(s,(m.get(s)||0)+1);return [...m].sort((a,b)=>b[1]-a[1])}
+function bestTrade(p){let cur=0,best=0,start=0,buy=-1,sell=-1;for(let i=1;i<p.length;i++){if(cur<=0){cur=0;start=i-1}cur+=p[i]-p[i-1];if(cur>best){best=cur;buy=start;sell=i}}return{best,buy,sell}}
+function span(p){const st=[];return p.map((x,i)=>{while(st.length&&p[st[st.length-1]]<=x)st.pop();const r=st.length?i-st[st.length-1]:i+1;st.push(i);return r})}
+function pair(p,b){const a=p.map((v,i)=>[v,i]).sort((x,y)=>x[0]-y[0]);let l=0,r=a.length-1,best=null;while(l<r){const s=a[l][0]+a[r][0];if(s<=b){if(!best||s>best.s)best={s,i:a[l][1],j:a[r][1]};l++}else r--}return best}
+function within(p,x){const a=[...p].sort((m,n)=>m-n);let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<=x)lo=m+1;else hi=m}return lo}
+function twoTrades(p){const memo=new Map();function f(i,k,h){if(i===p.length||!k)return 0;const key=i+" "+k+" "+h;if(!memo.has(key))memo.set(key,Math.max(f(i+1,k,h),h?p[i]+f(i+1,k-1,0):f(i+1,k,1)-p[i]));return memo.get(key)}return f(0,2,0)}
+
+const tools={
+"Most traded":(p,t)=>{if(!t.length)return["Enter at least one stock name."];const c=counts(t);return[c[0][0]+" traded "+c[0][1]+" times","Hashing: one tally per stock. "+c.map(x=>x.join(" = ")).join(", "),[]]},
+"Best trade":p=>{const r=bestTrade(p);return r.best?["Buy "+p[r.buy]+", sell "+p[r.sell]+", gain "+r.best,"Kadane: add daily changes, restart when the total is 0 or less.",[r.buy,r.sell]]:["No profit possible","The price never rises.",[]]},
+"Stock span":p=>{const s=span(p),n=s[s.length-1];return["Today's span: "+n+" days","Stack. Span for each day: "+s.join(", "),p.map((_,i)=>i).slice(-n)]},
+"Budget pair":p=>{const r=pair(p,+$("budget").value);return r?[p[r.i]+" + "+p[r.j]+" = "+r.s,"Two pointers: sort, then move in from both ends.",[r.i,r.j]]:["No pair fits","Try a bigger budget.",[]]},
+"Price limit":p=>{const x=+$("limit").value;return[within(p,x)+" prices are "+x+" or less","Binary search: sort, then halve the list each step.",p.map((v,i)=>v<=x?i:-1)]},
+"Two trades":p=>["Maximum profit: "+twoTrades(p),"Memoisation: remember each answer. At most 2 buy-sell trades.",[]]
+};
+let active="Best trade";
+
+function show(){
+  const p=$("prices").value.split(",").map(s=>s.trim()).filter(Boolean).map(Number);
+  const t=$("trades").value.split(",").map(s=>s.trim().toUpperCase()).filter(Boolean);
+  const ok=p.length>1&&p.length<=200&&p.every(v=>v>0&&isFinite(v));
+  const [res,how="",hi=[]]=ok?tools[active](p,t):["Enter 2 to 200 prices above 0"];
+  $("result").textContent=res;
+  $("how").textContent=how;
+  const max=Math.max(...p);
+  $("chart").replaceChildren(...(ok?p:[]).map((v,i)=>{
+    const d=document.createElement("div"),s=document.createElement("span");
+    d.style.height=v/max*100+"%";
+    if(hi.includes(i))d.className="on";
+    s.textContent=v;
+    d.append(s);
+    return d;
+  }));
+  for(const b of $("buttons").children)b.setAttribute("aria-pressed",b.textContent===active);
+}
+for(const name of Object.keys(tools)){
+  const b=document.createElement("button");
+  b.textContent=name;
+  b.onclick=()=>{active=name;show()};
+  $("buttons").append(b);
+}
+document.addEventListener("input",show);
+show();
+</script>
+</body>
+</html>
